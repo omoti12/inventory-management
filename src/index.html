@@ -230,14 +230,6 @@
     <div class="card">
       <div class="card__head">
         <form class="search search--inline" id="inbound-history-search" autocomplete="off">
-          <div class="form-field">
-            <label for="inbound-history-status">状態</label>
-            <select id="inbound-history-status" name="status">
-              <option value="all">すべて</option>
-              <option value="in_stock">在庫中</option>
-              <option value="shipped">出庫済み</option>
-            </select>
-          </div>
           <div class="form-field form-field--wide">
             <label for="inbound-history-keyword">キーワード</label>
             <input type="text" id="inbound-history-keyword" name="keyword" placeholder="商品コード・製品名・入庫した人など">
@@ -266,7 +258,6 @@
                   登録日 <span class="th-sort__arrow" id="inbound-history-sort-arrow">▼</span>
                 </button>
               </th>
-              <th>状態</th>
               <th class="col-action">操作</th>
             </tr>
           </thead>
@@ -466,16 +457,15 @@
               <th>製品名</th>
               <th>保管場所</th>
               <th class="col-num">数量</th>
-              <th>入荷日</th>
-              <th>出庫した人</th>
-              <th>出荷先名1</th>
-              <th>出荷先名2</th>
-              <th>備考</th>
               <th>
                 <button type="button" class="th-sort" id="history-sort-date">
                   出庫日 <span class="th-sort__arrow" id="history-sort-arrow">▼</span>
                 </button>
               </th>
+              <th>出庫した人</th>
+              <th>出荷先名1</th>
+              <th>出荷先名2</th>
+              <th>備考</th>
               <th>状態</th>
               <th class="col-action">操作</th>
             </tr>
@@ -861,14 +851,6 @@
     <div class="card">
       <div class="card__head">
         <form class="search search--inline" id="filter-inbound-history-search" autocomplete="off">
-          <div class="form-field">
-            <label for="filter-inbound-history-status">状態</label>
-            <select id="filter-inbound-history-status" name="status">
-              <option value="all">すべて</option>
-              <option value="in_stock">在庫中</option>
-              <option value="shipped">出庫済み</option>
-            </select>
-          </div>
           <div class="form-field form-field--wide">
             <label for="filter-inbound-history-keyword">キーワード</label>
             <input type="text" id="filter-inbound-history-keyword" name="keyword" placeholder="商品コード・製造番号など">
@@ -896,7 +878,6 @@
                   登録日 <span class="th-sort__arrow" id="filter-inbound-history-sort-arrow">▼</span>
                 </button>
               </th>
-              <th>状態</th>
               <th class="col-action">操作</th>
             </tr>
           </thead>
@@ -1082,16 +1063,15 @@
               <th>受注番号</th>
               <th>製品名</th>
               <th>製造番号</th>
-              <th>入荷日</th>
-              <th>出庫した人</th>
-              <th>出荷先名1</th>
-              <th>出荷先名2</th>
-              <th>備考</th>
               <th>
                 <button type="button" class="th-sort" id="filter-history-sort-date">
                   出庫日 <span class="th-sort__arrow" id="filter-history-sort-arrow">▼</span>
                 </button>
               </th>
+              <th>出庫した人</th>
+              <th>出荷先名1</th>
+              <th>出荷先名2</th>
+              <th>備考</th>
               <th>状態</th>
               <th class="col-action">操作</th>
             </tr>
@@ -1334,7 +1314,7 @@
             </tr>
             <tr>
               <td>入庫履歴</td>
-              <td>入庫した記録の一覧。数量や入荷日などを後から修正したり、間違えて登録した記録を削除したりできます。チェックボックスで複数選んでまとめて削除することもできます。</td>
+              <td>入庫した記録の一覧（入庫1回につき1行。一部を出庫しても、入庫した時の数量のまま表示します）。数量や入荷日などを後から修正したり、間違えて登録した記録を削除したりできます。チェックボックスで複数選んでまとめて削除することもできます。</td>
             </tr>
             <tr>
               <td>出庫</td>

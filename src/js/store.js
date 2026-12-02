@@ -507,22 +507,63 @@ App.store = (function () {
 
   function matchesInboundRow(row, filter) {
     var f = filter || {};
-    if (f.status && f.status !== 'all' && row.status !== f.status) return false;
     var keyword = text(f.keyword);
     if (!keyword) return true;
     return [row.productCode, row.productName, row.receivedBy, row.remarks]
       .some(function (value) { return includes(value, keyword); });
   }
 
+  /** SharePointのアイテムIDは整数の文字列のため、数値として比べる（小さいほど先に作られた）。 */
+  function compareItemIds(a, b) {
+    return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0);
+  }
+
   /**
-   * 入庫履歴：通常品の在庫を、在庫中・出庫済みを問わずすべて返す（在庫一覧は在庫中のものだけ）。
+   * 通常品の在庫を「入庫1回＝1件」の入庫記録にまとめ直す。
+   * 出庫時に数量の一部だけを出すと allocateForShipment() が在庫の行を分割するため、
+   * 1回の入庫が複数の行（在庫中の残りと出庫済みの分）に分かれる。分割した行は元の行の
+   * 商品・登録日時をそのまま引き継ぐので、商品ID＋登録日時が同じ行を同じ入庫記録とみなす。
+   * 戻り値の各記録の数量は分割前の合計（＝入庫した数量）。項目の値は元の行（最初に作られた行）
+   * のものを使う。id も元の行の id（画面の編集中・選択中の判定に使う）。
+   */
+  function groupInboundRecords(rows) {
+    var map = {};
+    var order = [];
+    rows.forEach(function (row) {
+      var key = row.productId + '|' + row.registeredAt;
+      if (!map[key]) {
+        map[key] = [];
+        order.push(key);
+      }
+      map[key].push(row);
+    });
+    return order.map(function (key) {
+      var parts = map[key].slice().sort(compareItemIds);
+      var record = {};
+      Object.keys(parts[0]).forEach(function (name) { record[name] = parts[0][name]; });
+      record.itemIds = parts.map(function (p) { return p.id; });
+      record.quantity = parts.reduce(function (sum, p) { return sum + (toQuantity(p.quantity) || 0); }, 0);
+      record.shippedQuantity = parts
+        .filter(function (p) { return p.status !== 'in_stock'; })
+        .reduce(function (sum, p) { return sum + (toQuantity(p.quantity) || 0); }, 0);
+      /* 削除できるのは1個も出庫していない記録だけ（deleteItem() と同じ考え方）。 */
+      record.allInStock = parts.every(function (p) { return p.status === 'in_stock'; });
+      return record;
+    });
+  }
+
+  /**
+   * 入庫履歴：通常品の入庫記録を、在庫中・出庫済みを問わずすべて返す（在庫一覧は在庫中のものだけ）。
+   * 出庫で分かれた在庫の行は groupInboundRecords() で元の1件にまとめ直し、出庫の状態は表示しない
+   * （入庫履歴は「いつ・何を・何個入庫したか」の記録で、出庫の情報は出庫履歴で見るため）。
    * sortOrder は 'asc'（登録日時が古い順）/ 'desc'（新しい順、省略時のデフォルト）。
    */
   function listInboundHistory(filter, sortOrder) {
     var direction = sortOrder === 'asc' ? -1 : 1;
-    return items
+    var rows = items
       .filter(function (item) { return (item.stockType || 'normal') === 'normal'; })
-      .map(decorate)
+      .map(decorate);
+    return groupInboundRecords(rows)
       .filter(function (row) { return matchesInboundRow(row, filter); })
       .sort(function (a, b) {
         return a.registeredAt < b.registeredAt ? direction : a.registeredAt > b.registeredAt ? -direction : 0;
@@ -531,7 +572,6 @@ App.store = (function () {
 
   function matchesFilterInboundRow(row, filter) {
     var f = filter || {};
-    if (f.status && f.status !== 'all' && row.status !== f.status) return false;
     var keyword = text(f.keyword);
     if (!keyword) return true;
     return [row.productCode, row.productName, row.serialNo, row.remarks]
@@ -613,6 +653,113 @@ App.store = (function () {
   }
 
   /**
+   * 入庫履歴でまとめ直した入庫記録（groupInboundRecords() の1件＝在庫の行が複数のこともある）を
+   * 編集する。入荷日・入庫した人・備考は分かれた行すべてに同じ値を書き込む。
+   * 数量は「入庫した数量（合計）」として受け取り、出庫済みの分はそのままに、在庫中の行で
+   * 差分を吸収する（増やす分は最初の在庫中の行に足し、減らす分は後ろの在庫中の行から引く）。
+   * 出庫済みの数量より少なくはできない。行が1つだけなら updateItem() と同じ。Promise を返す。
+   */
+  function updateInboundRecord(ids, data) {
+    var parts = (ids || []).map(findItem).filter(Boolean).sort(compareItemIds);
+    if (parts.length === 0) return Promise.resolve({ ok: false, message: '対象の入庫記録が見つかりません。' });
+    if (parts.length === 1) return updateItem(parts[0].id, data);
+    if (isMonthLocked(parts[0].registeredAt)) {
+      return Promise.resolve({ ok: false, message: 'この記録は月次締め済みのため編集できません。' });
+    }
+
+    var input = data || {};
+    var errors = {};
+    if (!isValidQuantityInput(input.quantity)) {
+      errors.quantity = '数量を0以上の整数で入力してください。';
+    }
+    if (!text(input.receivedBy)) {
+      errors.receivedBy = '入庫した人を入力してください。';
+    }
+    if (Object.keys(errors).length > 0) return Promise.resolve({ ok: false, errors: errors });
+
+    var qtyOf = function (item) { return toQuantity(item.quantity) || 0; };
+    var total = parts.reduce(function (sum, item) { return sum + qtyOf(item); }, 0);
+    var shippedQty = parts
+      .filter(function (item) { return item.status !== 'in_stock'; })
+      .reduce(function (sum, item) { return sum + qtyOf(item); }, 0);
+    var inStock = parts.filter(function (item) { return item.status === 'in_stock'; });
+    var newTotal = toQuantity(input.quantity);
+    var newQty = {};
+    parts.forEach(function (item) { newQty[item.id] = qtyOf(item); });
+
+    if (newTotal !== total) {
+      if (newTotal < shippedQty) {
+        return Promise.resolve({ ok: false, message: 'この入庫記録のうち' + shippedQty + '個は出庫済みのため、数量を' + shippedQty + '個より少なくはできません。' });
+      }
+      if (inStock.length === 0) {
+        return Promise.resolve({ ok: false, message: 'この入庫記録は全数が出庫済みのため、数量を変更できません。' });
+      }
+      var diff = newTotal - total;
+      if (diff > 0) {
+        newQty[inStock[0].id] += diff;
+      } else {
+        for (var i = inStock.length - 1; i >= 0 && diff < 0; i--) {
+          var take = Math.min(newQty[inStock[i].id], -diff);
+          newQty[inStock[i].id] -= take;
+          diff += take;
+        }
+      }
+    }
+
+    var common = {
+      ArrivalDate: text(input.arrivalDate),
+      ReceivedBy: text(input.receivedBy),
+      Remarks: text(input.remarks)
+    };
+    return parts.reduce(function (chain, item) {
+      return chain.then(function () {
+        var fields = {
+          Quantity: newQty[item.id],
+          ArrivalDate: common.ArrivalDate,
+          ReceivedBy: common.ReceivedBy,
+          Remarks: common.Remarks
+        };
+        return App.graph.updateItem('Items', item.id, fields).then(function () {
+          item.quantity = fields.Quantity;
+          item.arrivalDate = fields.ArrivalDate;
+          item.receivedBy = fields.ReceivedBy;
+          item.remarks = fields.Remarks;
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      return { ok: true };
+    }).catch(function (err) {
+      return { ok: false, message: 'SharePointの更新に失敗しました：' + err.message };
+    });
+  }
+
+  /**
+   * 入庫履歴でまとめ直した入庫記録（在庫の行が複数のこともある）を削除する。
+   * 1行ずつ deleteItem() で削除するため、出庫済みの行を含む記録は（商品マスタが削除済みの
+   * 場合を除き）削除できない。Promise を返す。
+   */
+  function deleteInboundRecord(ids) {
+    var targets = (ids || []).filter(function (id) { return !!findItem(id); });
+    if (targets.length === 0) return Promise.resolve({ ok: false, message: '対象の入庫記録が見つかりません。' });
+    /* 途中まで消して止まらないよう、先に全行が削除できる状態かを確かめる（条件は deleteItem() と同じ）。 */
+    var blocked = targets.map(findItem).some(function (item) {
+      return !!findProduct(item.productId) && item.status !== 'in_stock';
+    });
+    if (blocked) return Promise.resolve({ ok: false, message: '出庫済みの分を含む入庫記録は削除できません。' });
+    var firstError = null;
+    return targets.reduce(function (chain, id) {
+      return chain.then(function () {
+        if (firstError) return;
+        return deleteItem(id).then(function (result) {
+          if (!result.ok) firstError = result.message;
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      return firstError ? { ok: false, message: firstError } : { ok: true };
+    });
+  }
+
+  /**
    * 入庫記録（在庫の1行）を削除する。誤って登録してしまった記録を片付けるためのもので、
    * deleteShipment() と同じ考え方で、既に出庫済みの記録は原則削除できない（出庫済みの入庫記録を
    * 削除すると、対応する出庫履歴のキャンセル時に在庫を復元する先が無くなってしまうため）。
@@ -642,6 +789,26 @@ App.store = (function () {
   }
 
   /**
+   * 出庫で先に使う順（古い順）に在庫を並べるための日付。入荷日は入庫時の任意項目のため、
+   * 空欄の在庫は「システムに登録した日」を入荷日の代わりに使う（以前は空欄を最後に回して
+   * いたため、入荷日を入れずに登録した古い在庫より、入荷日のある新しい在庫が先に出庫されていた）。
+   * どちらも無い場合だけ最後に回す。
+   */
+  function stockDateKey(item) {
+    return item.arrivalDate || String(item.registeredAt || '').slice(0, 10) || '9999-99-99';
+  }
+
+  /** 古い在庫が先になるように並べる比較関数（同じ日付なら先に登録した方が先）。 */
+  function compareByArrivalDate(a, b) {
+    var da = stockDateKey(a);
+    var db = stockDateKey(b);
+    if (da !== db) return da < db ? -1 : 1;
+    var ra = a.registeredAt || '';
+    var rb = b.registeredAt || '';
+    return ra < rb ? -1 : ra > rb ? 1 : 0;
+  }
+
+  /**
    * 指定した商品の在庫から、入荷日が古いバッチから順に指定数量ぶんを確保し、
    * 出庫対象にできる item の id 配列を返す。ちょうど数量が合わないバッチは分割し、
    * 端数は元のバッチに残したまま在庫として残す（通常品のみ。フィルター品は数量の
@@ -657,11 +824,7 @@ App.store = (function () {
       .filter(function (item) {
         return item.productId === productId && item.status === 'in_stock' && item.stockType !== 'filter';
       })
-      .sort(function (a, b) {
-        var da = a.arrivalDate || '9999-99-99';
-        var db = b.arrivalDate || '9999-99-99';
-        return da < db ? -1 : da > db ? 1 : 0;
-      });
+      .sort(compareByArrivalDate);
 
     var plan = [];
     for (var i = 0; i < candidates.length && need > 0; i++) {
@@ -1478,10 +1641,13 @@ App.store = (function () {
     getItem: getItem,
     getItems: getItems,
     listInboundHistory: listInboundHistory,
+    updateInboundRecord: updateInboundRecord,
+    deleteInboundRecord: deleteInboundRecord,
     listFilterInboundHistory: listFilterInboundHistory,
     updateItem: updateItem,
     deleteItem: deleteItem,
     allocateForShipment: allocateForShipment,
+    compareByArrivalDate: compareByArrivalDate,
     addItem: addItem,
     addFilterItem: addFilterItem,
     findFilterItemsBySerialNo: findFilterItemsBySerialNo,

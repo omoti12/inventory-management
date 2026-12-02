@@ -5,7 +5,7 @@ App.views = App.views || {};
 App.filterInboundHistory = (function () {
   'use strict';
 
-  var COLUMNS = 10;
+  var COLUMNS = 9;
 
   /* 入庫した人は決まった社員のみのため、入庫履歴（inbound-history.js）と同じ固定の
      選択肢にする。増減したらここも合わせて直す。 */
@@ -61,18 +61,8 @@ App.filterInboundHistory = (function () {
   function currentFilter() {
     var data = new FormData(searchForm);
     return {
-      status: data.get('status') || 'all',
       keyword: data.get('keyword') || ''
     };
-  }
-
-  function statusBadge(status) {
-    var isShipped = status === 'shipped';
-    return App.ui.el(
-      'span',
-      'badge ' + (isShipped ? 'badge--muted' : 'badge--success'),
-      isShipped ? '出庫済み' : '在庫中'
-    );
   }
 
   function toggleSort() {
@@ -229,9 +219,6 @@ App.filterInboundHistory = (function () {
 
       tr.appendChild(App.ui.el('td', null, App.ui.formatDate(row.registeredAt)));
 
-      var statusCell = App.ui.el('td');
-      statusCell.appendChild(statusBadge(row.status));
-      tr.appendChild(statusCell);
 
       var actionCell = App.ui.el('td', 'col-action');
       var saveButton = App.ui.el('button', 'btn btn--primary btn--sm', '保存');
@@ -252,9 +239,6 @@ App.filterInboundHistory = (function () {
       tr.appendChild(App.ui.el('td', 'col-remarks', row.remarks || ''));
       tr.appendChild(App.ui.el('td', null, App.ui.formatDate(row.registeredAt)));
 
-      var statusCell2 = App.ui.el('td');
-      statusCell2.appendChild(statusBadge(row.status));
-      tr.appendChild(statusCell2);
 
       var actionCell2 = App.ui.el('td', 'col-action');
 

@@ -5,7 +5,7 @@ App.views = App.views || {};
 App.filterHistory = (function () {
   'use strict';
 
-  var COLUMNS = 13;
+  var COLUMNS = 12;
 
   var searchForm, body, countLabel, sortButton, sortArrow, exportExternalButton;
   var selectAllCheckbox, monthInput, selectMonthButton;
@@ -292,7 +292,7 @@ App.filterHistory = (function () {
       formatOrderNumber(row),
       row.productName,
       row.serialNo,
-      row.arrivalDate || '—',
+      App.ui.formatDate(row.shippedAt),
       row.shippedBy,
       row.destinationName1 || '—',
       row.destinationName2 || '—'
@@ -300,7 +300,6 @@ App.filterHistory = (function () {
       tr.appendChild(App.ui.el('td', null, value));
     });
     tr.appendChild(App.ui.el('td', 'col-remarks', row.remarks || ''));
-    tr.appendChild(App.ui.el('td', null, App.ui.formatDate(row.shippedAt)));
 
     var statusCell = App.ui.el('td');
     statusCell.appendChild(statusBadge(row.status));
@@ -324,13 +323,13 @@ App.filterHistory = (function () {
     tr.appendChild(toggleCell);
 
     tr.appendChild(App.ui.el('td', null, formatOrderNumber(group)));
-    ['—', '—', '—'].forEach(function (value) { tr.appendChild(App.ui.el('td', null, value)); });
+    ['—', '—'].forEach(function (value) { tr.appendChild(App.ui.el('td', null, value)); });
+    tr.appendChild(App.ui.el('td', null, App.ui.formatDate(group.shippedAt)));
 
     tr.appendChild(App.ui.el('td', null, group.shippedBy));
     tr.appendChild(App.ui.el('td', null, group.destinationName1 || '—'));
     tr.appendChild(App.ui.el('td', null, group.destinationName2 || '—'));
     tr.appendChild(App.ui.el('td', 'col-remarks', group.remarks || ''));
-    tr.appendChild(App.ui.el('td', null, App.ui.formatDate(group.shippedAt)));
 
     var statusCell = App.ui.el('td');
     statusCell.appendChild(statusBadge(groupStatus(group.rows)));
@@ -375,12 +374,11 @@ App.filterHistory = (function () {
     tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', null, row.productName));
     tr.appendChild(App.ui.el('td', null, row.serialNo));
-    tr.appendChild(App.ui.el('td', null, row.arrivalDate || '—'));
+    tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', 'col-remarks', ''));
-    tr.appendChild(App.ui.el('td', null, '—'));
 
     var statusCell = App.ui.el('td');
     statusCell.appendChild(statusBadge(row.status));

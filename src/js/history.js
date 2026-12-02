@@ -5,7 +5,7 @@ App.views = App.views || {};
 App.history = (function () {
   'use strict';
 
-  var COLUMNS = 14;
+  var COLUMNS = 13;
 
   var searchForm, body, countLabel, sortButton, sortArrow, exportButton, exportExternalButton;
   var selectAllCheckbox, monthInput, selectMonthButton;
@@ -357,7 +357,7 @@ App.history = (function () {
       row.productName,
       row.storageLocation || '—',
       row.quantity + ' 個',
-      row.arrivalDate || '—',
+      App.ui.formatDate(row.shippedAt),
       row.shippedBy,
       row.destinationName1 || '—',
       row.destinationName2 || '—'
@@ -365,7 +365,6 @@ App.history = (function () {
       tr.appendChild(App.ui.el('td', null, value));
     });
     tr.appendChild(App.ui.el('td', 'col-remarks', row.remarks || ''));
-    tr.appendChild(App.ui.el('td', null, App.ui.formatDate(row.shippedAt)));
 
     var statusCell = App.ui.el('td');
     statusCell.appendChild(statusBadge(row.status));
@@ -394,12 +393,11 @@ App.history = (function () {
 
     var totalQty = group.rows.reduce(function (sum, r) { return sum + (parseInt(r.quantity, 10) || 0); }, 0);
     tr.appendChild(App.ui.el('td', 'col-num', totalQty + ' 個'));
-    tr.appendChild(App.ui.el('td', null, '—'));
+    tr.appendChild(App.ui.el('td', null, App.ui.formatDate(group.shippedAt)));
     tr.appendChild(App.ui.el('td', null, group.shippedBy));
     tr.appendChild(App.ui.el('td', null, group.destinationName1 || '—'));
     tr.appendChild(App.ui.el('td', null, group.destinationName2 || '—'));
     tr.appendChild(App.ui.el('td', 'col-remarks', group.remarks || ''));
-    tr.appendChild(App.ui.el('td', null, App.ui.formatDate(group.shippedAt)));
 
     var statusCell = App.ui.el('td');
     statusCell.appendChild(statusBadge(groupStatus(group.rows)));
@@ -452,18 +450,15 @@ App.history = (function () {
           productCode: row.productCode,
           productName: row.productName,
           storageLocation: row.storageLocation,
-          arrivalDate: row.arrivalDate,
           orderNumber1: row.orderNumber1,
           orderNumber2: row.orderNumber2,
           orderNumber3: row.orderNumber3,
-          sameArrivalDate: true,
           totalQty: 0,
           rows: []
         };
         order.push(key);
       }
       var g = map[key];
-      if (g.arrivalDate !== row.arrivalDate) g.sameArrivalDate = false;
       g.totalQty += parseInt(row.quantity, 10) || 0;
       g.rows.push(row);
     });
@@ -479,12 +474,11 @@ App.history = (function () {
     tr.appendChild(App.ui.el('td', null, productGroup.productName));
     tr.appendChild(App.ui.el('td', null, productGroup.storageLocation || '—'));
     tr.appendChild(App.ui.el('td', 'col-num', productGroup.totalQty + ' 個'));
-    tr.appendChild(App.ui.el('td', null, productGroup.sameArrivalDate ? (productGroup.arrivalDate || '—') : '—'));
+    tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', null, '—'));
     tr.appendChild(App.ui.el('td', 'col-remarks', ''));
-    tr.appendChild(App.ui.el('td', null, '—'));
 
     var statusCell = App.ui.el('td');
     statusCell.appendChild(statusBadge(groupStatus(productGroup.rows)));

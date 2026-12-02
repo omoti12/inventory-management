@@ -5,7 +5,7 @@ App.views = App.views || {};
 App.inboundHistory = (function () {
   'use strict';
 
-  var COLUMNS = 11;
+  var COLUMNS = 10;
 
   /* 入庫した人は決まった社員のみのため、出庫した人（index.htmlの各<select>）と同じ固定の
      選択肢にする。増減したらここも合わせて直す。 */
@@ -18,6 +18,7 @@ App.inboundHistory = (function () {
   var searchForm, body, countLabel, sortButton, sortArrow, selectAllCheckbox, bulkDeleteButton;
   var sortOrder = 'desc';
   var editingId = null;
+  /* 選択中の入庫記録。キーは記録の id、値はその記録を構成する在庫の行の id 配列。 */
   var selectedIds = {};
 
   /** 編集行の「入庫した人」欄用に、固定メンバーの選択肢を持つ<select>を作る。 */
@@ -36,10 +37,10 @@ App.inboundHistory = (function () {
     return select;
   }
 
-  /** 個別の削除ボタンと同じ条件（在庫中、または参照商品が削除済み）の行だけ選択・削除できる。
+  /** 個別の削除ボタンと同じ条件（1個も出庫していない、または参照商品が削除済み）の記録だけ選択・削除できる。
    *  月次締め済みの記録は、この条件を満たしていても選択・削除できない。 */
   function isDeletable(row) {
-    return (row.status === 'in_stock' || row.productDeleted) && !App.store.isMonthLocked(row.registeredAt);
+    return (row.allInStock || row.productDeleted) && !App.store.isMonthLocked(row.registeredAt);
   }
 
   /** 複数件に対して同じStore操作を順番に実行し、成功件数と最初のエラーメッセージをまとめる。 */
@@ -61,18 +62,8 @@ App.inboundHistory = (function () {
   function currentFilter() {
     var data = new FormData(searchForm);
     return {
-      status: data.get('status') || 'all',
       keyword: data.get('keyword') || ''
     };
-  }
-
-  function statusBadge(status) {
-    var isShipped = status === 'shipped';
-    return App.ui.el(
-      'span',
-      'badge ' + (isShipped ? 'badge--muted' : 'badge--success'),
-      isShipped ? '出庫済み' : '在庫中'
-    );
   }
 
   function toggleSort() {
@@ -98,7 +89,7 @@ App.inboundHistory = (function () {
       receivedBy: inputs.receivedBy.value,
       remarks: inputs.remarks.value
     };
-    App.store.updateItem(row.id, data).then(function (result) {
+    App.store.updateInboundRecord(row.itemIds, data).then(function (result) {
       if (!result.ok) {
         var message = result.message || (result.errors && (result.errors.quantity || result.errors.receivedBy)) || '更新に失敗しました。';
         App.ui.toast(message, 'error');
@@ -113,8 +104,8 @@ App.inboundHistory = (function () {
   }
 
   /**
-   * 在庫中の入庫記録を削除する（出庫履歴の削除と同じ考え方で、出庫済みのものは削除できない。
-   * store.js の deleteItem() 側でも同じ制限をかけている）。
+   * 入庫記録を削除する（出庫履歴の削除と同じ考え方で、1個でも出庫済みの記録は削除できない。
+   * store.js の deleteInboundRecord() 側でも同じ制限をかけている）。
    */
   function onDelete(row) {
     App.ui.confirm({
@@ -125,7 +116,7 @@ App.inboundHistory = (function () {
     }).then(function (approved) {
       if (!approved) return;
 
-      App.store.deleteItem(row.id).then(function (result) {
+      App.store.deleteInboundRecord(row.itemIds).then(function (result) {
         if (!result.ok) {
           App.ui.toast(result.message, 'error');
           return;
@@ -148,7 +139,7 @@ App.inboundHistory = (function () {
     checkbox.checked = !!selectedIds[row.id];
     checkbox.setAttribute('aria-label', row.productCode + ' / ' + row.productName + 'を選択');
     checkbox.addEventListener('change', function () {
-      if (checkbox.checked) selectedIds[row.id] = true;
+      if (checkbox.checked) selectedIds[row.id] = row.itemIds;
       else delete selectedIds[row.id];
       syncSelectionUi();
     });
@@ -171,6 +162,7 @@ App.inboundHistory = (function () {
   function onBulkDelete() {
     var ids = Object.keys(selectedIds);
     if (ids.length === 0) return;
+    var records = ids.map(function (id) { return selectedIds[id]; });
 
     App.ui.confirm({
       title: '入庫履歴の削除',
@@ -180,7 +172,7 @@ App.inboundHistory = (function () {
     }).then(function (approved) {
       if (!approved) return;
 
-      runBulk(ids, App.store.deleteItem).then(function (summary) {
+      runBulk(records, App.store.deleteInboundRecord).then(function (summary) {
         selectedIds = {};
         render();
         App.inventory.render();
@@ -203,7 +195,8 @@ App.inboundHistory = (function () {
       var qtyCell = App.ui.el('td', 'col-num');
       var qtyInput = App.ui.el('input');
       qtyInput.type = 'number';
-      qtyInput.min = '0';
+      /* 出庫済みの分より少なくはできない（store.js の updateInboundRecord() でも検証する）。 */
+      qtyInput.min = String(row.shippedQuantity || 0);
       qtyInput.step = '1';
       qtyInput.value = row.quantity;
       qtyInput.style.width = '80px';
@@ -234,10 +227,6 @@ App.inboundHistory = (function () {
 
       tr.appendChild(App.ui.el('td', null, App.ui.formatDate(row.registeredAt)));
 
-      var statusCell = App.ui.el('td');
-      statusCell.appendChild(statusBadge(row.status));
-      tr.appendChild(statusCell);
-
       var actionCell = App.ui.el('td', 'col-action');
       var saveButton = App.ui.el('button', 'btn btn--primary btn--sm', '保存');
       saveButton.type = 'button';
@@ -256,10 +245,6 @@ App.inboundHistory = (function () {
       tr.appendChild(App.ui.el('td', null, row.receivedBy || '—'));
       tr.appendChild(App.ui.el('td', 'col-remarks', row.remarks || ''));
       tr.appendChild(App.ui.el('td', null, App.ui.formatDate(row.registeredAt)));
-
-      var statusCell2 = App.ui.el('td');
-      statusCell2.appendChild(statusBadge(row.status));
-      tr.appendChild(statusCell2);
 
       var actionCell2 = App.ui.el('td', 'col-action');
 
@@ -328,7 +313,7 @@ App.inboundHistory = (function () {
     selectAllCheckbox.addEventListener('change', function () {
       var deletableRows = App.store.listInboundHistory(currentFilter(), sortOrder).filter(isDeletable);
       deletableRows.forEach(function (row) {
-        if (selectAllCheckbox.checked) selectedIds[row.id] = true;
+        if (selectAllCheckbox.checked) selectedIds[row.id] = row.itemIds;
         else delete selectedIds[row.id];
       });
       render();
