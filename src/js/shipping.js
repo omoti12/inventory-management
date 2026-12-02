@@ -14,11 +14,9 @@ App.shipping = (function () {
   var destinationCodeField, destinationSubCodeField, destinationCodeList;
   var destinationName1Field, destinationName1List;
 
-  /** 入荷日が古いものから先に出庫する（入荷日不明のものは後ろに回す）。 */
+  /** 入荷日が古いものから先に出庫する（入荷日が空欄なら登録日で代用。store.js の compareByArrivalDate()）。 */
   function byArrivalDateAsc(a, b) {
-    var da = a.arrivalDate || '9999-99-99';
-    var db = b.arrivalDate || '9999-99-99';
-    return da < db ? -1 : da > db ? 1 : 0;
+    return App.store.compareByArrivalDate(a, b);
   }
 
   function targets() {
